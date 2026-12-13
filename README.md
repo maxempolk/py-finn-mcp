@@ -1,34 +1,36 @@
 # finn-mcp (Python)
 
-Неофициальный [MCP](https://modelcontextprotocol.io/)-сервер для
-норвежского маркетплейса [FINN.no](https://www.finn.no/): только
-**Torget** (б/у товары) и **автомобили (bil)**.
+[Русская версия](README.ru.md)
 
-Порт идеи проекта [viktorfa/finn_mcp](https://github.com/viktorfa/finn_mcp)
-(Node.js) на Python; лодки, holiday homes и Klarna Price Guide не портируются.
+Unofficial [MCP](https://modelcontextprotocol.io/) server for the Norwegian
+marketplace [FINN.no](https://www.finn.no/): **Torget** (secondhand items)
+and **cars (bil)** only.
 
-## Инструменты
+A Python port of the idea behind [viktorfa/finn_mcp](https://github.com/viktorfa/finn_mcp)
+(Node.js); boats, holiday homes, and Klarna Price Guide are not ported.
 
-| Инструмент | Что делает |
+## Tools
+
+| Tool | What it does |
 |---|---|
-| `search_finn_torget` | Поиск на Torget: запрос, категория, цена, состояние, цвет, размер, локация/радиус, сортировка, пагинация |
-| `get_finn_torget_item` | Детали объявления Torget по FINN-kode |
-| `search_finn_cars` | Поиск автомобилей: запрос, цена, год, пробег, топливо, кузов, коробка, привод, продавец |
-| `get_finn_car_item` | Детали автомобиля по FINN-kode: характеристики (specs), описание, фото, цена |
+| `search_finn_torget` | Torget search: query, category, price, condition, colour, size, location/radius, sorting, pagination |
+| `get_finn_torget_item` | Torget listing details by FINN-kode |
+| `search_finn_cars` | Car search: query, price, year, mileage, fuel, body type, transmission, wheel drive, seller |
+| `get_finn_car_item` | Car details by FINN-kode: specs, description, images, price |
 
-Поиски возвращают `search_url`, `total_results`, `page`, `total_pages`
-(`null`, если FINN их не отдал), `results_on_page` и `results`.
-Нераспознанная страница поиска — ошибка, а не пустой результат.
+Searches return `search_url`, `total_results`, `page`, `total_pages`
+(`null` when FINN does not provide them), `results_on_page`, and `results`.
+An unrecognized search page is an error, not an empty result.
 
-## Установка
+## Installation
 
-Нужны Python ≥ 3.12 и [uv](https://docs.astral.sh/uv/).
+Requires Python ≥ 3.12 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
 ```
 
-## Подключение к MCP-клиенту
+## Connecting an MCP client
 
 ```json
 {
@@ -41,28 +43,28 @@ uv sync
 }
 ```
 
-Замените `/path/to/finn-mcp` на локальный путь к репозиторию. Сервер
-работает по транспорту stdio.
+Replace `/path/to/finn-mcp` with the local path to this repository. The
+server runs over the stdio transport.
 
-## Использование без MCP
+## Usage without MCP
 
-Те же функции доступны как обычный Python API (`finn_mcp.finn`):
+The same functions are available as a plain Python API (`finn_mcp.finn`):
 `search_torget(...)`, `get_torget_item(...)`, `search_cars(...)`,
-`get_car_item(...)` — все async.
+`get_car_item(...)` — all async.
 
-## Разработка
+## Development
 
 ```bash
-uv run pytest        # тесты (без сети: парсинг на синтетических фикстурах)
+uv run pytest        # tests (offline: parsing against synthetic fixtures)
 uv run ruff check .
 uv run ruff format .
 ```
 
-Структура: `src/finn_mcp/finn.py` — запросы и парсинг, `src/finn_mcp/server.py` — MCP-инструменты.
+Layout: `src/finn_mcp/finn.py` — requests and parsing, `src/finn_mcp/server.py` — MCP tools.
 
-## Дисклеймер
+## Disclaimer
 
-Неофициальный проект. FINN.no не аффилирован с ним. Уважайте условия
-использования FINN.no, не делайте лишних запросов.
+Unofficial project. FINN.no is not affiliated with it. Respect FINN.no's
+terms of service and avoid excessive requests.
 
-Лицензия: MIT.
+License: MIT.
