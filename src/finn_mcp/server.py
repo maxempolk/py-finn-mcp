@@ -42,7 +42,14 @@ async def search_finn_torget(
     ] = None,
     sub_category: Annotated[str | None, Field(description="Sub-category code")] = None,
     location: Annotated[
-        str | None, Field(description="Location code, e.g. '0.22042' for Agder")
+        str | list[str] | None,
+        Field(
+            description=(
+                "Region/city name ('Oslo', 'Vestland', 'Bergen'), FINN location code "
+                "('0.20061' for Oslo, '1.22046.20220' for Bergen), or a list/comma-separated "
+                "mix (OR). For other municipalities use list_finn_locations to find the code."
+            )
+        ),
     ] = None,
     price_from: Annotated[int | None, Field(description="Minimum price (NOK)")] = None,
     price_to: Annotated[int | None, Field(description="Maximum price (NOK)")] = None,
@@ -135,6 +142,21 @@ async def search_finn_cars(
         Field(description="'Firehjulsdrift', 'Forhjulsdrift' or 'Bakhjulsdrift'"),
     ] = None,
     dealer_segment: Annotated[str | None, Field(description="'Privat' or 'Forhandler'")] = None,
+    location: Annotated[
+        str | list[str] | None,
+        Field(
+            description=(
+                "Region/city name ('Oslo', 'Vestland', 'Bergen'), FINN location code "
+                "('0.20061' for Oslo, '1.22046.20220' for Bergen), or a list/comma-separated "
+                "mix (OR). For other municipalities use list_finn_locations to find the code."
+            )
+        ),
+    ] = None,
+    lat: Annotated[float | None, Field(description="Latitude for proximity search")] = None,
+    lon: Annotated[float | None, Field(description="Longitude for proximity search")] = None,
+    radius: Annotated[
+        int | None, Field(description="Radius in meters (default 30000), needs lat/lon")
+    ] = None,
 ) -> dict:
     """Search for cars (bil) on FINN.no. Returns price, year, mileage, make, model, fuel, etc."""
     return await finn.search_cars(
@@ -152,7 +174,28 @@ async def search_finn_cars(
         transmission=transmission,
         wheel_drive=wheel_drive,
         dealer_segment=dealer_segment,
+        location=location,
+        lat=lat,
+        lon=lon,
+        radius=radius,
     )
+
+
+@mcp.tool()
+async def list_finn_locations(
+    query: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Substring matched case-insensitively against region/city names "
+                "(e.g. 'bergen', 'vest'); omit to list the full tree"
+            )
+        ),
+    ] = None,
+) -> dict:
+    """List FINN location codes (fylke > kommune > bydel) with result counts.
+    Use to discover the code for a place before filtering torget/car searches."""
+    return {"locations": await finn.list_locations(query)}
 
 
 @mcp.tool()

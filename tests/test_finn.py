@@ -6,13 +6,61 @@ import pytest
 
 from finn_mcp import finn
 
+LOCATION_FILTER = {
+    "display_name": "Område",
+    "name": "location",
+    "filter_items": [
+        {
+            "display_name": "Vestland",
+            "name": "location",
+            "value": "0.22046",
+            "hits": 100,
+            "filter_items": [
+                {
+                    "display_name": "Bergen",
+                    "name": "location",
+                    "value": "1.22046.20220",
+                    "hits": 40,
+                    "filter_items": [
+                        {
+                            "display_name": "Årstad",
+                            "name": "location",
+                            "value": "2.22046.20220.22001",
+                            "hits": 5,
+                            "filter_items": [],
+                        }
+                    ],
+                }
+            ],
+        },
+        {
+            "display_name": "Troms",
+            "name": "location",
+            "value": "0.20019",
+            "hits": 10,
+            "filter_items": [
+                {
+                    "display_name": "Tromsø",
+                    "name": "location",
+                    "value": "1.20019.20413",
+                    "hits": 3,
+                    "filter_items": [],
+                }
+            ],
+        },
+    ],
+}
 
-def search_html(docs, metadata=None):
+
+def search_html(docs, metadata=None, filters=None):
+    data = {"docs": docs, "metadata": metadata or {}}
+    if filters is not None:
+        data["filters"] = filters
     payload = {
         "queries": [
             {
                 "queryKey": [{"scope": "search"}],
-                "state": {"data": {"docs": docs, "metadata": metadata or {}}},
+                "state": {"data": data},
             }
         ]
     }
@@ -179,6 +227,85 @@ def test_search_cars_builds_url(monkeypatch):
     assert "mobility/search/car?" in seen["url"]
     assert "fuel=Elektrisk" in seen["url"]
     assert "price_to=300000" in seen["url"]
+
+
+def test_parse_locations_flattens_tree():
+    html = search_html([TORGET_DOC], filters=[LOCATION_FILTER])
+    assert finn.parse_locations(html) == [
+        {"name": "Vestland", "path": "Vestland", "code": "0.22046", "hits": 100},
+        {"name": "Bergen", "path": "Vestland > Bergen", "code": "1.22046.20220", "hits": 40},
+        {
+            "name": "Årstad",
+            "path": "Vestland > Bergen > Årstad",
+            "code": "2.22046.20220.22001",
+            "hits": 5,
+        },
+        {"name": "Troms", "path": "Troms", "code": "0.20019", "hits": 10},
+        {"name": "Tromsø", "path": "Troms > Tromsø", "code": "1.20019.20413", "hits": 3},
+    ]
+
+
+def test_parse_locations_query_folds_diacritics():
+    html = search_html([TORGET_DOC], filters=[LOCATION_FILTER])
+    names = [loc["name"] for loc in finn.parse_locations(html, "tromso")]
+    assert names == ["Tromsø"]
+    names = [loc["name"] for loc in finn.parse_locations(html, "BERGEN")]
+    assert names == ["Bergen", "Årstad"]
+
+
+def test_parse_locations_missing_filter_rejected():
+    with pytest.raises(finn.FinnError, match="location filter"):
+        finn.parse_locations(search_html([TORGET_DOC]))
+
+
+def test_search_torget_location_names_and_codes(monkeypatch):
+    seen = {}
+
+    async def fake_fetch(url):
+        seen["url"] = url
+        return search_html([TORGET_DOC])
+
+    monkeypatch.setattr(finn, "fetch_html", fake_fetch)
+    asyncio.run(finn.search_torget(location=["Oslo", "0.22042", "Bergen"]))
+    assert "location=0.20061&location=0.22042&location=1.22046.20220" in seen["url"]
+
+    asyncio.run(finn.search_torget(location="vestland, tromso"))
+    assert "location=0.22046&location=1.20019.20413" in seen["url"]
+
+
+def test_search_unknown_location_name_rejected():
+    with pytest.raises(ValueError, match="Unknown location name"):
+        asyncio.run(finn.search_torget(location="Nowhereby"))
+    with pytest.raises(ValueError, match="Unknown location name"):
+        asyncio.run(finn.search_cars(location=["Oslo", "Nowhereby"]))
+
+
+def test_search_cars_location_and_radius(monkeypatch):
+    seen = {}
+
+    async def fake_fetch(url):
+        seen["url"] = url
+        return search_html([CAR_DOC])
+
+    monkeypatch.setattr(finn, "fetch_html", fake_fetch)
+    asyncio.run(finn.search_cars(location="Bergen", lat=60.39, lon=5.32, radius=10000))
+    assert "location=1.22046.20220" in seen["url"]
+    assert "lat=60.39" in seen["url"]
+    assert "lon=5.32" in seen["url"]
+    assert "radius=10000" in seen["url"]
+
+
+def test_list_locations_fetches_torget_search(monkeypatch):
+    seen = {}
+
+    async def fake_fetch(url):
+        seen["url"] = url
+        return search_html([TORGET_DOC], filters=[LOCATION_FILTER])
+
+    monkeypatch.setattr(finn, "fetch_html", fake_fetch)
+    locations = asyncio.run(finn.list_locations("bergen"))
+    assert seen["url"] == "https://www.finn.no/recommerce/forsale/search"
+    assert [loc["code"] for loc in locations] == ["1.22046.20220", "2.22046.20220.22001"]
 
 
 def test_invalid_finn_code_rejected():

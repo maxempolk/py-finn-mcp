@@ -28,6 +28,95 @@ UA = (
 )
 BASE = "https://www.finn.no"
 
+# FINN geo hierarchy: 0.<fylke>, 1.<fylke>.<kommune>, 2.<fylke>.<kommune>.<bydel>.
+# Curated region/city names -> codes, verified against the `location` facet
+# tree in live search payloads. For any other municipality use list_locations().
+_LOCATION_NAME_TO_CODE_RAW: dict[str, str] = {
+    # Fylker (counties)
+    "Agder": "0.22042",
+    "Akershus": "0.20003",
+    "Buskerud": "0.20007",
+    "Finnmark": "0.20020",
+    "Innlandet": "0.22034",
+    "Møre og Romsdal": "0.20015",
+    "Nordland": "0.20018",
+    "Oslo": "0.20061",
+    "Rogaland": "0.20012",
+    "Svalbard": "0.20506",
+    "Telemark": "0.20009",
+    "Troms": "0.20019",
+    "Trøndelag": "0.20016",
+    "Vestfold": "0.20008",
+    "Vestland": "0.22046",
+    "Østfold": "0.20002",
+    # Major cities / municipalities
+    "Alta": "1.20020.20441",
+    "Arendal": "1.22042.20166",
+    "Asker": "1.20003.20046",
+    "Bergen": "1.22046.20220",
+    "Bodø": "1.20018.20367",
+    "Bærum": "1.20003.20045",
+    "Drammen": "1.20007.20110",
+    "Fredrikstad": "1.20002.20024",
+    "Halden": "1.20002.20021",
+    "Hamar": "1.22034.20063",
+    "Hammerfest": "1.20020.20439",
+    "Haugesund": "1.20012.20197",
+    "Kristiansand": "1.22042.20179",
+    "Kristiansund": "1.20015.20281",
+    "Larvik": "1.20008.20135",
+    "Lillestrøm": "1.20003.22105",
+    "Molde": "1.20015.20280",
+    "Moss": "1.20002.20022",
+    "Narvik": "1.20018.20368",
+    "Sandnes": "1.20012.20195",
+    "Sarpsborg": "1.20002.20023",
+    "Skien": "1.20009.20147",
+    "Stavanger": "1.20012.20196",
+    "Tromsø": "1.20019.20413",
+    "Trondheim": "1.20016.20318",
+    "Tønsberg": "1.20008.20133",
+    "Vadsø": "1.20020.20438",
+    "Ålesund": "1.20015.20282",
+}
+
+_LOCATION_CODE_RE = re.compile(r"^[012]\.\d+(\.\d+)*$")
+
+
+def _normalize_location_name(name: str) -> str:
+    folded = name.strip().casefold()
+    for src, dst in (("æ", "ae"), ("ø", "o"), ("å", "a")):
+        folded = folded.replace(src, dst)
+    return " ".join(folded.split())
+
+
+LOCATION_NAME_TO_CODE: dict[str, str] = {
+    _normalize_location_name(name): code for name, code in _LOCATION_NAME_TO_CODE_RAW.items()
+}
+
+
+def _resolve_locations(location: str | list[str] | None) -> list[str]:
+    """Resolve names/codes to FINN location codes; repeated params OR together."""
+    if location is None:
+        return []
+    values = location.split(",") if isinstance(location, str) else list(location)
+    codes: list[str] = []
+    for value in values:
+        text = str(value).strip()
+        if not text:
+            continue
+        if _LOCATION_CODE_RE.match(text):
+            codes.append(text)
+            continue
+        code = LOCATION_NAME_TO_CODE.get(_normalize_location_name(text))
+        if code is None:
+            raise ValueError(
+                f"Unknown location name: {value!r}. Use a known region/city name or a "
+                "FINN location code (discover codes with list_locations())."
+            )
+        codes.append(code)
+    return codes
+
 
 class FinnError(RuntimeError):
     """FINN page could not be fetched or parsed."""
@@ -149,6 +238,47 @@ def parse_car_search(html: str) -> list[dict[str, Any]]:
             result["dealer_segment"] = doc["dealer_segment"]
         results.append(result)
     return results
+
+
+def parse_locations(html: str, query: str | None = None) -> list[dict[str, Any]]:
+    """Flatten the `location` facet tree (Område) from a search payload.
+
+    Each entry has name, path (e.g. 'Vestland > Bergen'), code and hits.
+    `query` filters case-insensitively by name/path (Norwegian diacritics folded).
+    """
+    data = _require_search_data(html)
+    facet = next(
+        (
+            item
+            for item in data.get("filters") or []
+            if isinstance(item, dict) and item.get("name") == "location"
+        ),
+        None,
+    )
+    if facet is None:
+        raise FinnError("Cannot parse FINN locations: location filter is missing")
+    needle = _normalize_location_name(query) if query else ""
+    locations: list[dict[str, Any]] = []
+
+    def walk(items: Any, parent_path: str = "") -> None:
+        for item in items or []:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("display_name") or "")
+            path = f"{parent_path} > {name}" if parent_path else name
+            if not needle or needle in _normalize_location_name(path):
+                locations.append(
+                    {
+                        "name": name,
+                        "path": path,
+                        "code": item.get("value"),
+                        "hits": _count(item.get("hits")),
+                    }
+                )
+            walk(item.get("filter_items"), path)
+
+    walk(facet.get("filter_items"))
+    return locations
 
 
 # --------------------------------------------------------------------------
@@ -324,7 +454,7 @@ async def search_torget(
     sort: str | None = None,
     category: str | None = None,
     sub_category: str | None = None,
-    location: str | None = None,
+    location: str | list[str] | None = None,
     price_from: int | None = None,
     price_to: int | None = None,
     condition: list[str] | None = None,
@@ -346,7 +476,7 @@ async def search_torget(
     _add(params, "sort", sort)
     _add(params, "category", category)
     _add(params, "sub_category", sub_category)
-    _add(params, "location", location)
+    _add_many(params, "location", _resolve_locations(location))
     _add(params, "price_from", price_from)
     _add(params, "price_to", price_to)
     _add_many(params, "condition", condition)
@@ -391,6 +521,10 @@ async def search_cars(
     transmission: str | None = None,
     wheel_drive: str | None = None,
     dealer_segment: str | None = None,
+    location: str | list[str] | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
+    radius: int | None = None,
 ) -> dict[str, Any]:
     params: list[tuple[str, str]] = []
     _add(params, "q", query)
@@ -408,6 +542,11 @@ async def search_cars(
     _add(params, "transmission", transmission)
     _add(params, "wheel_drive", wheel_drive)
     _add(params, "dealer_segment", dealer_segment)
+    _add_many(params, "location", _resolve_locations(location))
+    if lat is not None and lon is not None:
+        _add(params, "lat", lat)
+        _add(params, "lon", lon)
+        _add(params, "radius", radius or 30000)
 
     url = _url(f"{BASE}/mobility/search/car", params)
     html = await fetch_html(url)
@@ -418,6 +557,12 @@ async def search_cars(
         "results_on_page": len(results),
         "results": results,
     }
+
+
+async def list_locations(query: str | None = None) -> list[dict[str, Any]]:
+    """Discover FINN location codes from the filter tree of a Torget search page."""
+    html = await fetch_html(f"{BASE}/recommerce/forsale/search")
+    return parse_locations(html, query)
 
 
 async def get_torget_item(finn_code: str) -> dict[str, Any]:

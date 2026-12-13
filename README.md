@@ -15,8 +15,15 @@ A Python port of the idea behind [viktorfa/finn_mcp](https://github.com/viktorfa
 |---|---|
 | `search_finn_torget` | Torget search: query, category, price, condition, colour, size, location/radius, sorting, pagination |
 | `get_finn_torget_item` | Torget listing details by FINN-kode |
-| `search_finn_cars` | Car search: query, price, year, mileage, fuel, body type, transmission, wheel drive, seller |
+| `search_finn_cars` | Car search: query, price, year, mileage, fuel, body type, transmission, wheel drive, seller, location/radius |
 | `get_finn_car_item` | Car details by FINN-kode: specs, description, images, price |
+| `list_finn_locations` | Discover FINN location codes (region > city > district) with result counts |
+
+Location filters (`location` on both searches) accept a region/city name
+(`"Oslo"`, `"Vestland"`, `"Bergen"`), a FINN code (`"0.20061"`), or several of
+them (list or comma-separated string, OR semantics). Names outside the built-in
+region/major-city list can be resolved with `list_finn_locations`; proximity
+search works via `lat`/`lon`/`radius` on both searches.
 
 Searches return `search_url`, `total_results`, `page`, `total_pages`
 (`null` when FINN does not provide them), `results_on_page`, and `results`.
@@ -50,7 +57,7 @@ server runs over the stdio transport.
 
 The same functions are available as a plain Python API (`finn_mcp.finn`):
 `search_torget(...)`, `get_torget_item(...)`, `search_cars(...)`,
-`get_car_item(...)` — all async.
+`get_car_item(...)`, `list_locations(...)` — all async.
 
 ## Development
 
